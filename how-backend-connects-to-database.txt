@@ -1,0 +1,110 @@
+HOW A BACKEND CONNECTS TO A DATABASE (using the instant-messaging project)
+==========================================================================
+
+A backend and a database are two separate programs. The database (MySQL or
+MariaDB) runs on its own and listens on a network port, 3306 by default. Your
+Node server connects to that port over TCP, sends SQL text, and gets rows back,
+much like a browser talks to your Express server over HTTP.
+
+
+THE CHAIN IN YOUR PROJECT
+-------------------------
+
+  Browser --HTTP/WebSocket--> Express/Socket.IO --SQL over TCP--> MySQL
+  (index.html)                (server.js, routes/)   (db/index.js)  (chat_app)
+
+
+STEP 1: THE CONNECTION DETAILS LIVE IN .env
+-------------------------------------------
+
+  DB_HOST=localhost
+  DB_USER=root
+  DB_PASSWORD=...
+  DB_NAME=chat_app
+
+These are the address, the login, and which database to use. They are kept out
+of the code so the password never ends up in git.
+
+
+STEP 2: db/index.js OPENS THE CONNECTION
+----------------------------------------
+
+It uses the mysql2 library, which handles the MySQL network protocol for you:
+
+  const pool = mysql.createPool({
+    host: process.env.DB_HOST,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_NAME,
+    connectionLimit: 10,
+  });
+  module.exports = pool;
+
+CONNECTION VS POOL — the key subtlety:
+It is a pool rather than a single connection. Opening a connection is slow, and
+many users hit the server at once. So the server keeps up to 10 connections
+open, lends one to each query, and takes it back afterwards. Extra queries wait
+in line. (init.js uses a single connection instead, because it runs once and
+needs "USE chat_app" to stick across its statements.)
+
+
+STEP 3: ROUTES BORROW FROM THE POOL AND RUN SQL
+-----------------------------------------------
+
+From routes/rooms.js:
+
+  const pool = require('../db');
+  const [rows] = await pool.query(
+    `SELECT c.id ... FROM conversations c
+     JOIN participants p ON p.conversation_id = c.id
+     WHERE p.user_id = ? AND c.type = 'room'`,
+    [userId]
+  );
+  res.json(rows);
+
+The "await" is there because the query is a network round trip, not a local
+function call. Everything from the database comes back as a promise.
+
+The "?" and the [userId] array are important. The library sends the SQL and the
+values separately, so a malicious value cannot change the query itself. This is
+how you prevent SQL injection. Never build SQL by gluing strings together, like:
+
+  "... WHERE id = " + req.params.id      <-- DON'T
+
+
+STEP 4: THE SCHEMA IS THE CONTRACT
+----------------------------------
+
+db/schema.sql defines the tables, and db/init.js runs it to create them. The
+database enforces rules even if your JavaScript has a bug:
+
+  - foreign keys stop orphaned rows
+  - the CHECK constraint demands that rooms have names
+  - ON DELETE CASCADE wipes a room's messages and members when the room is
+    deleted (this is what the new delete-room feature relies on)
+
+
+TWO PATTERNS WORTH STUDYING IN YOUR CODE
+----------------------------------------
+
+1) Transactions (getConnection, beginTransaction, commit, rollback, release;
+   used when creating a room).
+   Creating a room means inserting a conversation row and then a participant
+   row. A transaction makes both succeed or both undo, so you never get a room
+   with no members. It needs one dedicated connection from the pool for the
+   whole sequence, which is why that code borrows one with getConnection() and
+   returns it with release().
+
+2) The route is the only door.
+   The browser never talks to MySQL. It asks your server through HTTP or
+   sockets, and the server decides what SQL to run for that logged-in user.
+   That is why the delete-room check lives in routes/rooms.js (created_by must
+   match the session user) and not in the page's JavaScript.
+
+
+TRY IT YOURSELF
+---------------
+
+Run the query from a route directly in the MySQL shell (SELECT ... FROM
+conversations ...) and compare it with what the endpoint returns in the
+browser's network tab. It is the same query, just reached from two ends.

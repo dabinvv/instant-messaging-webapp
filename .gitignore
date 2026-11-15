@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Secrets / local config (keep the example template)
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# Build output / coverage
+dist/
+build/
+coverage/
+
+# Editor / OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

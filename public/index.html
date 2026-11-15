@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Instant Messaging</title>
+  <style>
+    /* Palette: ink #1c2733, muted #5b6674, line #dde2e8, canvas #f3f5f8,
+       accent #2f6fb5, topbar #17212b, danger #b83b30 */
+    :root {
+      --ink: #1c2733; --muted: #5b6674; --line: #dde2e8; --canvas: #f3f5f8;
+      --surface: #fff; --accent: #2f6fb5; --accent-dark: #25598f; --danger: #b83b30;
+      --top: #17212b; --top-line: #33465a;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; display: flex; flex-direction: column; color: var(--ink); background: var(--canvas);
+           font: 14px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif; }
+    button, input { font: inherit; }
+    button { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface);
+             color: var(--ink); cursor: pointer; transition: background .15s, border-color .15s; }
+    button:hover { background: #eaeff5; }
+    input { padding: 7px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+    input::placeholder { color: #8b95a1; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+    /* top bar */
+    header { background: var(--top); color: #e8eef5; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .brand { font-size: 15px; font-weight: 600; margin-right: 6px; }
+    #who { font-size: 13px; color: #aebccb; margin-right: 6px; }
+    header input { width: 130px; background: #22303d; border-color: var(--top-line); color: #e8eef5; }
+    header input::placeholder { color: #8fa0b3; }
+    header button { background: transparent; border-color: var(--top-line); color: #dbe5ef; }
+    header button:hover { background: #22303d; }
+    header #login { background: var(--accent); border-color: var(--accent); color: #fff; }
+    header #login:hover { background: var(--accent-dark); }
+    #sockStatus { margin-left: auto; font-size: 12px; }
+
+    main { display: flex; flex: 1; min-height: 0; }
+
+    /* sidebar: list scrolls, the three action bars stay pinned at the bottom */
+    #sidebar { width: 300px; background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+    #sidebar h3 { margin: 0; padding: 14px 16px; font-size: 15px; border-bottom: 1px solid var(--line); }
+    #convs { list-style: none; margin: 0; padding: 0; flex: 1; overflow-y: auto; }
+    #convs:empty::before { content: "No conversations yet. Create a room or start a DM below."; display: block; padding: 16px; color: var(--muted); }
+    #convs li { position: relative; padding: 10px 16px; border-bottom: 1px solid #eef1f4; cursor: pointer; transition: background .15s; }
+    #convs li:hover { background: #f5f8fb; }
+    #convs li.active { background: #e8f0fa; box-shadow: inset 3px 0 0 var(--accent); }
+    .conv-name { font-weight: 600; padding-right: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .conv-last { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .badge { position: absolute; top: 10px; right: 14px; min-width: 20px; padding: 0 6px; border-radius: 10px;
+             background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; }
+
+    /* Create-room, DM and Join-room bars share ONE style so they line up */
+    #roomBar, #dmBar, #joinBar { padding: 8px 12px; border-top: 1px solid var(--line); display: flex; gap: 6px; }
+    #roomBar input, #dmBar input, #joinBar input { flex: 1; min-width: 0; }
+    #roomBar button, #dmBar button, #joinBar button { width: 64px; padding-left: 0; padding-right: 0; }
+    #roomBar button { background: var(--accent); border-color: var(--accent); color: #fff; }
+    #roomBar button:hover { background: var(--accent-dark); }
+
+    /* chat pane */
+    #chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    #chatHeader { min-height: 51px; padding: 10px 20px; background: var(--surface); border-bottom: 1px solid var(--line);
+                  font-weight: 600; font-size: 15px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    #roomActions { display: none; gap: 6px; }
+    #roomActions button { font-size: 12px; padding: 4px 10px; }
+    #deleteRoomBtn { color: var(--danger); border-color: #e3b9b4; }
+    #deleteRoomBtn:hover { background: #fbeeec; }
+    #messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 8px; }
+    #messages:empty::before { content: "No messages yet."; margin: auto; color: var(--muted); }
+    .msg { max-width: min(70%, 520px); padding: 8px 12px; border-radius: 14px 14px 14px 4px; background: var(--surface);
+           border: 1px solid var(--line); align-self: flex-start; overflow-wrap: anywhere; }
+    .msg.mine { background: var(--accent); border-color: var(--accent); color: #fff; align-self: flex-end; border-radius: 14px 14px 4px 14px; }
+    .msg .meta { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+    .msg.mine .meta { color: rgba(255, 255, 255, .92); }
+    #composer { display: flex; gap: 8px; padding: 12px 20px; background: var(--surface); border-top: 1px solid var(--line); }
+    #composer input { flex: 1; padding: 9px 14px; border-radius: 20px; }
+    #composer button { padding: 9px 20px; border-radius: 20px; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    #composer button:hover { background: var(--accent-dark); }
+
+    pre { background: #f7f7f7; padding: 6px; font-size: 11px; overflow-x: auto; }
+
+    @media (max-width: 720px) {
+      #sidebar { width: 210px; }
+      header input { width: 110px; }
+      #messages, #composer, #chatHeader { padding-left: 12px; padding-right: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <header>
+    <strong class="brand">Instant Messaging</strong>
+    <span id="who">Not logged in</span>
+    <input id="user" placeholder="username" value="alice">
+    <input id="pass" type="password" placeholder="password" value="password123">
+    <button id="register">Register</button>
+    <button id="login">Login</button>
+    <button id="logout">Logout</button>
+    <button id="connect">Connect Socket</button>
+    <button id="disconnect">Disconnect</button>
+    <span id="sockStatus" style="color:#bbb;">Socket: disconnected</span>
+  </header>
+  <main>
+    <div id="sidebar">
+      <h3>Conversations</h3>
+      <ul id="convs"></ul>
+      <div id="roomBar">
+        <input id="roomName" placeholder="New room name">
+        <button id="createRoom">Create</button>
+      </div>
+      <div id="dmBar">
+        <input id="dmUser" placeholder="DM with username">
+        <button id="startDm">Go</button>
+      </div>
+      <div id="joinBar">
+        <input id="joinRoomId" placeholder="Join Room ID">
+        <button id="joinRoom">Join</button>
+      </div>
+    </div>
+    <div id="chat">
+      <div id="chatHeader">
+        <span id="chatTitle">Select a conversation</span>
+        <span id="roomActions">
+          <button id="leaveRoomBtn">Leave room</button>
+          <button id="deleteRoomBtn">Delete room</button>
+        </span>
+      </div>
+      <div id="messages"></div>
+      <form id="composer">
+        <input id="msgInput" placeholder="Type a message..." autocomplete="off">
+        <button>Send</button>
+      </form>
+    </div>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const who = document.getElementById('who');
+    const convsEl = document.getElementById('convs');
+    const chatHeader = document.getElementById('chatTitle'); // title text only; buttons live in #roomActions
+    const roomActionsEl = document.getElementById('roomActions');
+    const leaveRoomBtn = document.getElementById('leaveRoomBtn');
+    const deleteRoomBtn = document.getElementById('deleteRoomBtn');
+    const messagesEl = document.getElementById('messages');
+    const composer = document.getElementById('composer');
+    const msgInput = document.getElementById('msgInput');
+    const sockStatusEl = document.getElementById('sockStatus');
+    const connectBtn = document.getElementById('connect');
+    const disconnectBtn = document.getElementById('disconnect');
+
+    let me = null;
+    let socket = null;
+    let activeConv = null;
+
+    async function checkMe() {
+      const res = await fetch('/auth/me', { credentials: 'include' });
+      if (res.ok) {
+        me = await res.json();
+        who.textContent = `Logged in as ${me.username} (id:${me.userId})`;
+      } else {
+        me = null;
+        who.textContent = 'Not logged in';
+      }
+      loadConvs();
+    }
+
+    document.getElementById('register').onclick = async () => {
+      const res = await fetch('/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: document.getElementById('user').value, password: document.getElementById('pass').value }),
+        credentials: 'include'
+      });
+      const data = await res.json();
+      if (res.ok) {
+        alert('Registered and logged in as ' + data.username);
+        await checkMe();
+      } else {
+        alert(data.error || 'Register failed');
+      }
+    };
+
+    document.getElementById('login').onclick = async () => {
+      try {
+        const res = await fetch('/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: document.getElementById('user').value, password: document.getElementById('pass').value }),
+          credentials: 'include'
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          await checkMe(); // update the page first so it is already correct behind the alert
+          alert('Logged in successfully as ' + data.username);
+        } else {
+          alert('Login failed: ' + (data.error || ('server returned ' + res.status)));
+        }
+      } catch (e) {
+        alert('Login failed: could not reach the server');
+      }
+    };
+    document.getElementById('logout').onclick = async () => {
+      if (!me) { alert('Logout failed: you are not logged in'); return; }
+      try {
+        const res = await fetch('/auth/logout', { method: 'POST', credentials: 'include' });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          alert('Logout failed: ' + (data.error || ('server returned ' + res.status)));
+          return; // still logged in on the server, so leave the UI as it is
+        }
+      } catch (e) {
+        alert('Logout failed: could not reach the server');
+        return;
+      }
+      me = null;
+      who.textContent = 'Not logged in';
+      closeActiveChat();
+      convsEl.innerHTML = '';
+      if (socket) { socket.disconnect(); socket = null; }
+      if (sockStatusEl) { sockStatusEl.textContent = 'Socket: disconnected'; sockStatusEl.style.color = '#bbb'; }
+      if (connectBtn) { connectBtn.disabled = false; connectBtn.textContent = 'Connect Socket'; }
+      if (disconnectBtn) { disconnectBtn.disabled = true; }
+      alert('Logged out successfully');
+    };
+
+    document.getElementById('connect').onclick = () => {
+      if (socket) return;
+      if (connectBtn) { connectBtn.disabled = true; connectBtn.textContent = 'Connecting...'; }
+      if (sockStatusEl) { sockStatusEl.textContent = 'Socket: connecting...'; sockStatusEl.style.color = '#ffb347'; }
+      socket = io({ withCredentials: true });
+      socket.on('connect', () => {
+        console.log('connected', socket.id);
+        if (sockStatusEl) { sockStatusEl.textContent = 'Socket: connected'; sockStatusEl.style.color = '#4caf50'; }
+        if (connectBtn) { connectBtn.disabled = true; connectBtn.textContent = 'Connected'; }
+        if (disconnectBtn) { disconnectBtn.disabled = false; }
+        alert('Socket connected successfully');
+      });
+      socket.on('connect_error', (err) => {
+        console.log('connect_error', err.message);
+        if (sockStatusEl) { sockStatusEl.textContent = 'Socket: error'; sockStatusEl.style.color = '#f44336'; }
+        if (connectBtn) { connectBtn.disabled = false; connectBtn.textContent = 'Connect Socket'; }
+        if (disconnectBtn) { disconnectBtn.disabled = true; }
+        socket = null;
+        alert('Failed to connect socket: ' + err.message);
+      });
+      socket.on('disconnect', (reason) => {
+        console.log('disconnect', reason);
+        if (sockStatusEl) { sockStatusEl.textContent = 'Socket: disconnected'; sockStatusEl.style.color = '#bbb'; }
+        if (connectBtn) { connectBtn.disabled = false; connectBtn.textContent = 'Connect Socket'; }
+        if (disconnectBtn) { disconnectBtn.disabled = true; }
+        if (socket) socket = null;
+      });
+      socket.on('new_message', async (msg) => {
+        if (activeConv && msg.conversationId == activeConv.id) {
+          appendMsg(msg);
+          // mark as read if viewing this conversation and message isn't from me
+          if (me && msg.senderId != me.userId) {
+            try { await fetch(`/conversations/${msg.conversationId}/read`, { method: 'POST', credentials: 'include' }); } catch (e) {}
+          }
+        }
+        loadConvs();
+      });
+      socket.on('error_message', (e) => alert(e.error));
+      // The creator deleted a room we belong to: close it if it's open, refresh the list.
+      // (The person who deleted it already gets their own alert, so don't alert them twice.)
+      socket.on('room_deleted', (d) => {
+        if (activeConv && activeConv.id == d.conversationId) {
+          closeActiveChat();
+          if (me && d.deletedBy != me.userId) alert('Room "' + d.name + '" was deleted by its creator');
+        }
+        loadConvs();
+      });
+    };
+    document.getElementById('disconnect').onclick = () => {
+      if (!socket) {
+        alert('No socket connected to disconnect');
+        if (sockStatusEl) { sockStatusEl.textContent = 'Socket: disconnected'; sockStatusEl.style.color = '#bbb'; }
+        if (connectBtn) { connectBtn.disabled = false; connectBtn.textContent = 'Connect Socket'; }
+        if (disconnectBtn) { disconnectBtn.disabled = true; }
+        return;
+      }
+      if (disconnectBtn) { disconnectBtn.disabled = true; disconnectBtn.textContent = 'Disconnecting...'; }
+      if (sockStatusEl) { sockStatusEl.textContent = 'Socket: disconnecting...'; sockStatusEl.style.color = '#ffb347'; }
+      try {
+        socket.disconnect();
+        socket = null;
+        alert('Socket disconnected successfully');
+      } catch (e) {
+        alert('Failed to disconnect socket');
+      }
+      if (sockStatusEl) { sockStatusEl.textContent = 'Socket: disconnected'; sockStatusEl.style.color = '#bbb'; }
+      if (connectBtn) { connectBtn.disabled = false; connectBtn.textContent = 'Connect Socket'; }
+      if (disconnectBtn) { disconnectBtn.disabled = true; disconnectBtn.textContent = 'Disconnect'; }
+    };
+
+    // Show Leave (members) or Delete (creator only) for the open room; hide both for DMs.
+    function updateRoomActions() {
+      const isRoom = !!(activeConv && activeConv.type === 'room' && me);
+      roomActionsEl.style.display = isRoom ? 'flex' : 'none';
+      if (!isRoom) return;
+      const iAmCreator = activeConv.createdBy != null && activeConv.createdBy == me.userId;
+      leaveRoomBtn.style.display = iAmCreator ? 'none' : '';
+      deleteRoomBtn.style.display = iAmCreator ? '' : 'none';
+    }
+
+    function closeActiveChat() {
+      activeConv = null;
+      chatHeader.textContent = 'Select a conversation';
+      messagesEl.innerHTML = '';
+      updateRoomActions();
+    }
+
+    async function loadConvs() {
+      const res = await fetch('/conversations', { credentials: 'include' });
+      if (!res.ok) { convsEl.innerHTML = ''; return; }
+      const list = await res.json();
+      convsEl.innerHTML = '';
+      for (const c of list) {
+        const li = document.createElement('li');
+        const otherName = c.type === 'dm' ? (c.otherUsername || `User ${c.otherUserId}`) : `${c.name || 'room'} (ID: ${c.conversationId})`;
+        const preview = c.lastMessage ? (c.type === 'dm' ? `${c.lastMessage.senderUsername}: ${c.lastMessage.body}` : c.lastMessage.body) : '(no messages yet)';
+        const top = document.createElement('div');
+        top.className = 'conv-name';
+        top.textContent = otherName;
+        const mid = document.createElement('div');
+        mid.className = 'conv-last';
+        mid.textContent = preview;
+        li.appendChild(top);
+        li.appendChild(mid);
+        if (c.unreadCount > 0) {
+          const badge = document.createElement('div');
+          badge.className = 'badge';
+          badge.title = `${c.unreadCount} unread`;
+          badge.textContent = c.unreadCount;
+          li.appendChild(badge);
+        }
+        li.onclick = () => openConv(c);
+        if (activeConv && activeConv.id == c.conversationId) li.classList.add('active');
+        convsEl.appendChild(li);
+      }
+    }
+
+    async function openConv(c) {
+      activeConv = { id: c.conversationId, type: c.type, name: c.otherUsername || c.name, createdBy: c.createdBy };
+      // Rooms show their ID here: give this number to a friend so they can use "Join Room ID"
+      chatHeader.textContent = c.type === 'dm' ? `DM with ${c.otherUsername}` : `${c.name} (Room ID: ${c.conversationId})`;
+      updateRoomActions();
+      messagesEl.innerHTML = '';
+      const res = await fetch(`/conversations/${c.conversationId}/messages`, { credentials: 'include' });
+      if (res.ok) {
+        const msgs = await res.json();
+        for (const m of msgs) appendMsg(m);
+      }
+      // mark as read now that we've opened it
+      try { await fetch(`/conversations/${c.conversationId}/read`, { method: 'POST', credentials: 'include' }); } catch (e) {}
+      // join socket room if we have a socket and it's connected (Phase 5)
+      if (socket && socket.connected) {
+        socket.emit('join_room', { conversationId: c.conversationId });
+      }
+      await loadConvs();
+      msgInput.focus();
+    }
+
+    // "2026-11-05T09:12:03.120Z" -> "Nov 5, 9:12 AM" in the viewer's own time zone
+    function fmtTime(v) {
+      const d = new Date(v);
+      return isNaN(d) ? String(v) : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    }
+
+    function appendMsg(m) {
+      const div = document.createElement('div');
+      div.className = 'msg' + (me && m.senderId == me.userId ? ' mine' : '');
+      div.innerHTML = `<div class="meta">${escapeHtml(String(m.senderUsername || m.senderId))} • ${fmtTime(m.created_at)}</div><div>${escapeHtml(m.body)}</div>`;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    composer.onsubmit = (e) => {
+      e.preventDefault();
+      if (!socket || !socket.connected) return alert('Connect socket first');
+      if (!activeConv) return alert('Select a conversation');
+      const body = msgInput.value;
+      socket.emit('send_message', { conversationId: activeConv.id, body });
+      msgInput.value = '';
+    };
+
+    document.getElementById('startDm').onclick = async () => {
+      const username = document.getElementById('dmUser').value.trim();
+      if (!username) return;
+      const res = await fetch('/conversations/dm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username }),
+        credentials: 'include'
+      });
+      const data = await res.json();
+      if (res.ok) {
+        document.getElementById('dmUser').value = '';
+        await loadConvs();
+        // try to open it
+        const listRes = await fetch('/conversations', { credentials: 'include' });
+        const list = await listRes.json();
+        const found = list.find(c => c.conversationId == data.conversationId);
+        if (found) openConv(found);
+      } else {
+        alert(data.error);
+      }
+    };
+
+    document.getElementById('createRoom').onclick = async () => {
+      const name = document.getElementById('roomName').value.trim();
+      if (!name) return;
+      const res = await fetch('/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+        credentials: 'include'
+      });
+      const data = await res.json();
+      if (res.ok) {
+        document.getElementById('roomName').value = '';
+        await loadConvs();
+        const listRes = await fetch('/conversations', { credentials: 'include' });
+        const list = await listRes.json();
+        const found = list.find(c => c.conversationId == data.conversationId);
+        if (found) openConv(found);
+      } else {
+        alert(data.error);
+      }
+    };
+
+    document.getElementById('joinRoom').onclick = async () => {
+      const roomIdRaw = document.getElementById('joinRoomId').value.trim();
+      if (!roomIdRaw) return;
+      const roomId = Number(roomIdRaw);
+      if (!Number.isInteger(roomId) || roomId <= 0) { alert('Invalid room id'); return; }
+      const res = await fetch(`/rooms/${roomId}/join`, { method: 'POST', credentials: 'include' });
+      const data = await res.json();
+      if (res.ok) {
+        document.getElementById('joinRoomId').value = '';
+        await loadConvs();
+        const listRes = await fetch('/conversations', { credentials: 'include' });
+        const list = await listRes.json();
+        const found = list.find(c => c.conversationId == roomId);
+        if (found) openConv(found);
+      } else {
+        alert(data.error);
+      }
+    };
+
+    leaveRoomBtn.onclick = async () => {
+      if (!activeConv || activeConv.type !== 'room') return;
+      const id = activeConv.id, name = activeConv.name;
+      if (!confirm(`Leave room "${name}"?`)) return;
+      try {
+        const res = await fetch(`/rooms/${id}/leave`, { method: 'POST', credentials: 'include' });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          if (socket && socket.connected) socket.emit('leave_room', { conversationId: id });
+          closeActiveChat();
+          await loadConvs();
+          alert(`You left "${name}"`);
+        } else {
+          alert('Leave failed: ' + (data.error || ('server returned ' + res.status)));
+        }
+      } catch (e) {
+        alert('Leave failed: could not reach the server');
+      }
+    };
+
+    deleteRoomBtn.onclick = async () => {
+      if (!activeConv || activeConv.type !== 'room') return;
+      const id = activeConv.id, name = activeConv.name;
+      if (!confirm(`Delete room "${name}" for EVERYONE? All its messages will be permanently removed.`)) return;
+      try {
+        const res = await fetch(`/rooms/${id}`, { method: 'DELETE', credentials: 'include' });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          closeActiveChat();
+          await loadConvs();
+          alert(`Room "${name}" deleted`);
+        } else {
+          alert('Delete failed: ' + (data.error || ('server returned ' + res.status)));
+        }
+      } catch (e) {
+        alert('Delete failed: could not reach the server');
+      }
+    };
+
+    checkMe();
+  </script>
+</body>
+</html>
